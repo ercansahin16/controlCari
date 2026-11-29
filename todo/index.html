@@ -387,20 +387,27 @@ const sync = { fromCache: true, pending: 0, last: null };
 const col = name => collection(db, "todo", OWNER, name);
 const ref = (name, id) => doc(db, "todo", OWNER, name, id);
 uid = OWNER;
-unsubs.push(onSnapshot(col("tasks"), { includeMetadataChanges: true }, s => {
-  tasks = s.docs.map(d => ({ id: d.id, ...d.data() }));
-  sync.fromCache = s.metadata.fromCache;
-  sync.pending = s.docs.filter(d => d.metadata.hasPendingWrites).length;
-  if (!s.metadata.fromCache) sync.last = new Date();
-  render();
-}, fbErr));
-unsubs.push(onSnapshot(col("lists"), s => {
-  lists = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)); render(); }, fbErr));
+// Dinleyiciler: hata olursa (ör. kurallar sonradan yayınlandı) 5 sn sonra yeniden abone ol
+let retryT = null;
+function subscribe() {
+  unsubs.forEach(u => u()); unsubs = [];
+  const onErr = e => { fbErr(e); clearTimeout(retryT); retryT = setTimeout(subscribe, 5000); };
+  unsubs.push(onSnapshot(col("tasks"), { includeMetadataChanges: true }, s => {
+    tasks = s.docs.map(d => ({ id: d.id, ...d.data() }));
+    sync.fromCache = s.metadata.fromCache;
+    sync.pending = s.docs.filter(d => d.metadata.hasPendingWrites).length;
+    if (!s.metadata.fromCache) { sync.last = new Date(); lastErr = ""; }
+    render();
+  }, onErr));
+  unsubs.push(onSnapshot(col("lists"), s => {
+    lists = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)); render(); }, onErr));
+}
+subscribe();
 let lastErr = "";
 function fbErr(e) {
   lastErr = (e && (e.code || e.message)) || String(e);
   console.error(e);
-  toast("Hata: " + (e.code === "permission-denied" ? "Firestore kuralları yayınlanmamış" : (e.code || e.message)));
+  if (!fbErr.shown || Date.now() - fbErr.shown > 15000) { fbErr.shown = Date.now(); toast("Hata: " + (e.code === "permission-denied" ? "Firestore kuralları yayınlanmamış" : (e.code || e.message))); }
 }
 
 // Bağlantı durumuna dokununca yeniden bağlan
@@ -426,7 +433,7 @@ $("#viewSub").addEventListener("click", async e => {
   lines.push(`<button class="btn" id="reconnBtn">🔄 Yeniden bağlan</button>`);
   $("#installSteps").innerHTML = lines.join("");
   $("#reconnBtn").onclick = async () => { closeSheets(); toast("🔄 Yeniden bağlanılıyor…");
-    try { await disableNetwork(db); await enableNetwork(db); } catch (err) { fbErr(err); } };
+    try { await disableNetwork(db); await enableNetwork(db); } catch (err) { fbErr(err); } subscribe(); migrateOld(); };
 });
 
 /* ---------- Görünümler ---------- */
@@ -911,7 +918,7 @@ $("#installBtn").onclick = async () => {
 
 /* ---------- Güncelleme denetimi ----------
    Yeni sürüm yayınlarken APP_VERSION ve version.json birlikte değiştirilir. */
-const APP_VERSION = "2026.11.29-1935";
+const APP_VERSION = "2026.11.29-1940";
 $("#verLbl").textContent = "v" + APP_VERSION;
 async function checkUpdate(silent) {
   try {
@@ -998,12 +1005,16 @@ async function writeAll(items) {   // items: [kind, id, data]
     await b.commit();
   }
 }
+let oldDb = null, migrating = false;
 async function migrateOld() {
-  if (localStorage.getItem(MIGRATE_KEY)) return;
+  if (localStorage.getItem(MIGRATE_KEY) || migrating) return;
+  migrating = true;
   try {
-    const oldApp = initializeApp(OLD_CONFIG);              // eski önbellek "[DEFAULT]" adıyla kayıtlı
-    const oldDb = initializeFirestore(oldApp, { localCache: persistentLocalCache({ tabManager: tabMgr() }) });
-    await disableNetwork(oldDb);                           // askıdaki sunucuya hiç gitmesin
+    if (!oldDb) {
+      const oldApp = initializeApp(OLD_CONFIG);            // eski önbellek "[DEFAULT]" adıyla kayıtlı
+      oldDb = initializeFirestore(oldApp, { localCache: persistentLocalCache({ tabManager: tabMgr() }) });
+      await disableNetwork(oldDb);                         // askıdaki sunucuya hiç gitmesin
+    }
     const [ot, ol] = await Promise.all([
       getDocsFromCache(collection(oldDb, "todo", OWNER, "tasks")),
       getDocsFromCache(collection(oldDb, "todo", OWNER, "lists"))]);
@@ -1014,8 +1025,10 @@ async function migrateOld() {
     localStorage.setItem(MIGRATE_KEY, String(items.length));
     toast(`✅ ${ot.size} görev ve ${ol.size} liste yeni veritabanına aktarıldı`);
   } catch (e) { console.error(e); lastErr = "Eski veri aktarımı: " + (e.code || e.message); }
+  finally { migrating = false; }
 }
 setTimeout(migrateOld, 1500);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) migrateOld(); });
 
 // Elle yedekten geri yükleme (Yedek indir ile alınmış JSON)
 $("#restoreFile").onchange = async e => {
