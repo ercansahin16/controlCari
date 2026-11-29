@@ -240,6 +240,7 @@ textarea.inp{min-height:80px;resize:vertical}
   <button class="menu-item" id="themeBtn">🌓 <span>Açık / koyu tema</span></button>
   <button class="menu-item" id="clearDoneBtn">🧹 <span>Tamamlananları temizle</span></button>
   <label for="vehFile" class="menu-item" id="vehImportBtn" style="cursor:pointer">🚗 <span>Araç Excel'i yükle</span></label>
+  <label for="restoreFile" class="menu-item" style="cursor:pointer">📂 <span>Yedekten geri yükle (JSON)</span></label>
   <button class="menu-item" id="exportBtn">💾 <span>Yedek indir (JSON)</span></button>
 </div>
 
@@ -264,6 +265,7 @@ textarea.inp{min-height:80px;resize:vertical}
 </div>
 
 <input type="file" id="vehFile" accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" style="position:fixed;left:-9999px;width:1px;height:1px;opacity:0">
+<input type="file" id="restoreFile" accept=".json,application/json" style="position:fixed;left:-9999px;width:1px;height:1px;opacity:0">
 <div id="moveMenu" class="hidden"></div>
 <div class="overlay" id="moveOverlay"></div>
 
@@ -277,29 +279,35 @@ textarea.inp{min-height:80px;resize:vertical}
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, persistentSingleTabManager, collection, doc, addDoc, setDoc, updateDoc, deleteDoc,
-  onSnapshot, serverTimestamp, writeBatch, disableNetwork, enableNetwork, waitForPendingWrites }
+  onSnapshot, serverTimestamp, writeBatch, disableNetwork, enableNetwork, waitForPendingWrites, getDocsFromCache }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
+// Yeni proje (muhtelif123 Google tarafından askıya alındı, 2026-11)
 const firebaseConfig = {
+  apiKey: "AIzaSyARJ_Gtv8hc2dmmjqpFTxCisGaGpeyEleE",
+  authDomain: "muhtelifhesap-6af7b.firebaseapp.com",
+  projectId: "muhtelifhesap-6af7b",
+  storageBucket: "muhtelifhesap-6af7b.firebasestorage.app",
+  messagingSenderId: "556978223852",
+  appId: "1:556978223852:web:4d775a2c779578171883c9"
+};
+// Eski (askıdaki) proje: sadece cihazda kalan verileri okuyup taşımak için
+const OLD_CONFIG = {
   apiKey: "AIzaSyC5UAlvWzKeKUVMrR17Vz2XqIewyZR-zQM",
   authDomain: "muhtelif123.firebaseapp.com",
   projectId: "muhtelif123",
-  storageBucket: "muhtelif123.firebasestorage.app",
-  messagingSenderId: "904947812712",
-  appId: "1:904947812712:web:42b69a4bf9c37826e86edd",
-  measurementId: "G-ZCWB4TEB7W"
+  appId: "1:904947812712:web:42b69a4bf9c37826e86edd"
 };
+const MIGRATE_KEY = "migrated-to-muhtelifhesap-6af7b";
 
-const app = initializeApp(firebaseConfig);
+const isMobileApp = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true || /iPhone|iPad|Android/i.test(navigator.userAgent);
+const tabMgr = () => isMobileApp ? persistentSingleTabManager({ forceOwnership: true }) : persistentMultipleTabManager();
+
+const app = initializeApp(firebaseConfig, "todo");
 // Çevrimdışı çalışma: internet yokken de eklenir, gelince senkronlanır
 const db = initializeFirestore(app, {
-  // Ana ekran uygulaması tek pencere: bağlantıyı her zaman kendisi alsın
-  // (arka planda uyuyan eski bir Safari sekmesi bağlantıyı kilitleyemesin)
-  localCache: persistentLocalCache({ tabManager:
-    (matchMedia("(display-mode: standalone)").matches || navigator.standalone === true || /iPhone|iPad|Android/i.test(navigator.userAgent))
-      ? persistentSingleTabManager({ forceOwnership: true })
-      : persistentMultipleTabManager() }),
-  experimentalForceLongPolling: true   // iPhone ana ekran uygulamasında bağlantı takılmasını önler
+  localCache: persistentLocalCache({ tabManager: tabMgr() }),
+  experimentalForceLongPolling: true
 });
 
 const $ = s => document.querySelector(s);
@@ -903,7 +911,7 @@ $("#installBtn").onclick = async () => {
 
 /* ---------- Güncelleme denetimi ----------
    Yeni sürüm yayınlarken APP_VERSION ve version.json birlikte değiştirilir. */
-const APP_VERSION = "2026.11.25-1210";
+const APP_VERSION = "2026.11.29-1930";
 $("#verLbl").textContent = "v" + APP_VERSION;
 async function checkUpdate(silent) {
   try {
@@ -968,6 +976,60 @@ $("#vehFile").onchange = async e => {
     const n = await upsertVehicles(rows, target);
     toast(`✅ ${n} araç yüklendi`); setView("list:" + target);
   } catch (err) { console.error(err); toast("Excel okunamadı: " + (err.message || err)); }
+};
+
+/* ---------- Eski projeden veri taşıma ----------
+   Eski proje askıda olduğu için sunucuya ulaşılamıyor; ama her cihazın
+   kendi önbelleğinde (IndexedDB) son veriler duruyor. Onları okuyup yeni projeye yazıyoruz. */
+const TS_KEYS = ["createdAt", "updatedAt", "doneAt"];
+function cleanDoc(d, kind) {
+  const o = { ...d };
+  TS_KEYS.forEach(k => { const v = o[k]; if (v && typeof v === "object" && !(v.toMillis) && "seconds" in v) delete o[k]; else if (v == null) delete o[k]; });
+  if (kind === "tasks") {
+    o.title = String(o.title || "(başlıksız)").slice(0, 500);
+    o.done = !!o.done; o.priority = Number.isInteger(o.priority) ? o.priority : 0;
+  } else o.name = String(o.name || "Liste").slice(0, 100);
+  return o;
+}
+async function writeAll(items) {   // items: [kind, id, data]
+  for (let i = 0; i < items.length; i += 400) {
+    const b = writeBatch(db);
+    items.slice(i, i + 400).forEach(([k, id, d]) => b.set(ref(k, id), cleanDoc(d, k), { merge: true }));
+    await b.commit();
+  }
+}
+async function migrateOld() {
+  if (localStorage.getItem(MIGRATE_KEY)) return;
+  try {
+    const oldApp = initializeApp(OLD_CONFIG);              // eski önbellek "[DEFAULT]" adıyla kayıtlı
+    const oldDb = initializeFirestore(oldApp, { localCache: persistentLocalCache({ tabManager: tabMgr() }) });
+    await disableNetwork(oldDb);                           // askıdaki sunucuya hiç gitmesin
+    const [ot, ol] = await Promise.all([
+      getDocsFromCache(collection(oldDb, "todo", OWNER, "tasks")),
+      getDocsFromCache(collection(oldDb, "todo", OWNER, "lists"))]);
+    const items = [...ol.docs.map(d => ["lists", d.id, d.data()]), ...ot.docs.map(d => ["tasks", d.id, d.data()])];
+    if (!items.length) { localStorage.setItem(MIGRATE_KEY, "0"); return; }
+    toast(`📦 Bu cihazdaki ${ot.size} eski görev aktarılıyor…`);
+    await writeAll(items);
+    localStorage.setItem(MIGRATE_KEY, String(items.length));
+    toast(`✅ ${ot.size} görev ve ${ol.size} liste yeni veritabanına aktarıldı`);
+  } catch (e) { console.error(e); lastErr = "Eski veri aktarımı: " + (e.code || e.message); }
+}
+setTimeout(migrateOld, 1500);
+
+// Elle yedekten geri yükleme (Yedek indir ile alınmış JSON)
+$("#restoreFile").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  closeSheets();
+  try {
+    const j = JSON.parse(await f.text());
+    const items = [...(j.lists || []).map(l => ["lists", l.id, l]), ...(j.tasks || []).map(t => ["tasks", t.id, t])]
+      .filter(x => x[1]).map(([k, id, d]) => { const o = { ...d }; delete o.id; return [k, id, o]; });
+    if (!items.length) return toast("Yedekte kayıt bulunamadı");
+    toast("⏳ Yedek yükleniyor…");
+    await writeAll(items);
+    toast(`✅ ${(j.tasks || []).length} görev geri yüklendi`);
+  } catch (err) { console.error(err); toast("Yedek okunamadı: " + (err.code || err.message)); }
 };
 
 /* ---------- Liste düzenleyici ---------- */
