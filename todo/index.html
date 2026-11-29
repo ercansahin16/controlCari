@@ -911,7 +911,7 @@ $("#installBtn").onclick = async () => {
 
 /* ---------- Güncelleme denetimi ----------
    Yeni sürüm yayınlarken APP_VERSION ve version.json birlikte değiştirilir. */
-const APP_VERSION = "2026.11.29-1930";
+const APP_VERSION = "2026.11.29-1935";
 $("#verLbl").textContent = "v" + APP_VERSION;
 async function checkUpdate(silent) {
   try {
@@ -1082,6 +1082,9 @@ function toast(msg, actLabel, act) {
 let lastDay = today();
 setInterval(() => { if (today() !== lastDay) { lastDay = today(); render(); } }, 60000);
 document.addEventListener("visibilitychange", () => !document.hidden && render());
+// Sunucudan ilk cevap gelmeden de ekranı çiz (boş sayfa kalmasın)
+render();
+setTimeout(render, 4000);
 </script>
 </body>
 </html>
