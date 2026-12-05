@@ -58,7 +58,7 @@ const CARI_COLLECTION = "cariler";
 const HISTORY_COLLECTION = "gecmis";
 const PLAKA_DOC = { col: "config", id: "plakalar" };
 const META_DOC = { col: "config", id: "meta" };
-const APP_VERSION = "1.1.5.0"; // her guncellemede artirilir (version.json ile AYNI olmali)
+const APP_VERSION = "1.2.0.0"; // her guncellemede artirilir (version.json ile AYNI olmali)
 const SOFOR_DOC = { col: "config", id: "soforler" };
 const YETKI_DOC = { col: "config", id: "plasiyerYetki" }; // plaka -> true: plasiyer not/tarih/sorunlu duzenleyebilir (varsayilan: kapali)
 const AYARLAR_DOC = { col: "config", id: "ayarlar" };
@@ -2621,6 +2621,53 @@ function wireHamburger(){
     } catch (err) { box.innerHTML = '<div class="sub" style="padding:6px 0;">Liste yuklenemedi: ' + escapeHtml(err.message) + '</div>'; }
   }
 
+
+  // ---------- Not Aktar (cari_takip.html JSON yedegi -> aciklama + soz) ----------
+  on("menuNotAktar", "click", function(e){
+    e.preventDefault(); menu.classList.add("hidden");
+    if (currentRole !== "admin") return;
+    var inp = document.getElementById("notAktarFile"); inp.value = ""; inp.click();
+  });
+  on("notAktarFile", "change", async function(){
+    var file = this.files && this.files[0];
+    if (!file) return;
+    var data;
+    try { data = JSON.parse(await file.text()); }
+    catch (err) { await customAlert("Dosya okunamadi: gecerli bir JSON degil.", "Hata"); return; }
+    var acik = data.aciklama || {}, soz = data.soz || {};
+    var kodlar = {};
+    Object.keys(acik).forEach(function(k){ kodlar[k] = 1; });
+    Object.keys(soz).forEach(function(k){ kodlar[k] = 1; });
+    var yazilacak = [], notVar = 0, bulunamadi = 0;
+    Object.keys(kodlar).forEach(function(kod){
+      var c = cariler.find(function(x){ return cariSube(x) === "MERKEZ" && (x.kod === kod || x.id === kod); });
+      if (!c){ bulunamadi++; return; }
+      var patch = {};
+      var metin = acik[kod] && acik[kod].metin ? String(acik[kod].metin).trim() : "";
+      if (metin){ if (c.note) notVar++; else patch.note = metin; }
+      var tarih = soz[kod] && soz[kod].tarih ? String(soz[kod].tarih) : "";
+      if (/^\d{4}-\d{2}-\d{2}$/.test(tarih) && !c.due) patch.due = tarih;
+      if (Object.keys(patch).length) yazilacak.push({ c: c, patch: patch });
+    });
+    if (yazilacak.length === 0){
+      await customAlert("Aktarilacak yeni bilgi yok.\nBulunamayan cari: " + bulunamadi + "\nZaten notu olan: " + notVar, "Not Aktar");
+      return;
+    }
+    var nNot = yazilacak.filter(function(y){ return y.patch.note; }).length;
+    var nDue = yazilacak.filter(function(y){ return y.patch.due; }).length;
+    var ok = await customConfirm(nNot + " not ve " + nDue + " odeme tarihi aktarilacak.\nZaten notu olan (atlanacak): " + notVar + "\nBulunamayan cari: " + bulunamadi + "\n\nDevam edilsin mi?", "Not Aktar");
+    if (!ok) return;
+    var yazildi = 0, hata = 0;
+    for (var i = 0; i < yazilacak.length; i++){
+      var y = yazilacak[i];
+      var detail = "JSON'dan aktarildi:" + (y.patch.note ? "\nNot: " + y.patch.note : "") + (y.patch.due ? "\nOdeme tarihi: " + fmtDateISOtoTR(y.patch.due) : "");
+      var d = Object.assign({}, y.patch, { lastAction: "Not aktarildi (JSON)", lastChangeDetail: detail, lastEditedBy: editorLabel(), lastEditedAt: serverTimestamp() });
+      try { await setDoc(doc(db, CARI_COLLECTION, y.c.id), d, { merge: true }); yazildi++; }
+      catch (err) { hata++; console.error("[cariTakip] not aktarilamadi:", y.c.id, err); }
+    }
+    await customAlert(yazildi + " cari guncellendi." + (hata ? "\nHata: " + hata : ""), "Not Aktar");
+  });
+
   on("menuDuyuru", "click", async function(e){
     e.preventDefault(); menu.classList.add("hidden");
     if (currentRole !== "admin"){ await customAlert("Duyuru gonderme sadece yoneticiler icindir.", "Yetki Yok"); return; }
@@ -2744,7 +2791,9 @@ function applyMenuVisibility(){
     if (mpc) mpc.classList.remove("hidden");
     if (mdy) mdy.classList.remove("hidden");
     if (md) md.classList.add("hidden");
+    var mna = document.getElementById("menuNotAktar"); if (mna) mna.classList.remove("hidden");
   } else {
+    var mna2 = document.getElementById("menuNotAktar"); if (mna2) mna2.classList.add("hidden");
     if (mp) mp.classList.add("hidden");
     if (mg) mg.classList.add("hidden");
     if (ms) ms.classList.add("hidden");
