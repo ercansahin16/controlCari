@@ -58,7 +58,7 @@ const CARI_COLLECTION = "cariler";
 const HISTORY_COLLECTION = "gecmis";
 const PLAKA_DOC = { col: "config", id: "plakalar" };
 const META_DOC = { col: "config", id: "meta" };
-const APP_VERSION = "1.2.1.0"; // her guncellemede artirilir (version.json ile AYNI olmali)
+const APP_VERSION = "1.2.2.0"; // her guncellemede artirilir (version.json ile AYNI olmali)
 const SOFOR_DOC = { col: "config", id: "soforler" };
 const YETKI_DOC = { col: "config", id: "plasiyerYetki" }; // plaka -> true: plasiyer not/tarih/sorunlu duzenleyebilir (varsayilan: kapali)
 const AYARLAR_DOC = { col: "config", id: "ayarlar" };
@@ -2644,23 +2644,23 @@ function wireHamburger(){
       if (!c){ bulunamadi++; return; }
       var patch = {};
       var metin = acik[kod] && acik[kod].metin ? String(acik[kod].metin).trim() : "";
-      if (metin){ if (c.note) notVar++; else patch.note = metin; }
+      if (metin){ if (c.sabitNot) notVar++; patch.sabitNot = metin; }
       var tarih = soz[kod] && soz[kod].tarih ? String(soz[kod].tarih) : "";
-      if (/^\d{4}-\d{2}-\d{2}$/.test(tarih) && !c.due) patch.due = tarih;
+      if (/^\d{4}-\d{2}-\d{2}$/.test(tarih)) patch.due = tarih;
       if (Object.keys(patch).length) yazilacak.push({ c: c, patch: patch });
     });
     if (yazilacak.length === 0){
-      await customAlert("Aktarilacak yeni bilgi yok.\nBulunamayan cari: " + bulunamadi + "\nZaten notu olan: " + notVar, "Not Aktar");
+      await customAlert("Aktarilacak bilgi yok.\nBulunamayan cari: " + bulunamadi, "Not Aktar");
       return;
     }
-    var nNot = yazilacak.filter(function(y){ return y.patch.note; }).length;
+    var nNot = yazilacak.filter(function(y){ return y.patch.sabitNot; }).length;
     var nDue = yazilacak.filter(function(y){ return y.patch.due; }).length;
-    var ok = await customConfirm(nNot + " not ve " + nDue + " odeme tarihi aktarilacak.\nZaten notu olan (atlanacak): " + notVar + "\nBulunamayan cari: " + bulunamadi + "\n\nDevam edilsin mi?", "Not Aktar");
+    var ok = await customConfirm(nNot + " not ve " + nDue + " odeme tarihi aktarilacak.\nSabit notu dolu, uzerine yazilacak: " + notVar + "\nBulunamayan cari: " + bulunamadi + "\n\nDevam edilsin mi?", "Not Aktar");
     if (!ok) return;
     var yazildi = 0, hata = 0;
     for (var i = 0; i < yazilacak.length; i++){
       var y = yazilacak[i];
-      var detail = "JSON'dan aktarildi:" + (y.patch.note ? "\nNot: " + y.patch.note : "") + (y.patch.due ? "\nOdeme tarihi: " + fmtDateISOtoTR(y.patch.due) : "");
+      var detail = "JSON'dan aktarildi:" + (y.patch.sabitNot ? "\nSabit not: " + y.patch.sabitNot : "") + (y.patch.due ? "\nOdeme tarihi: " + fmtDateISOtoTR(y.patch.due) : "");
       var d = Object.assign({}, y.patch, { lastAction: "Not aktarildi (JSON)", lastChangeDetail: detail, lastEditedBy: editorLabel(), lastEditedAt: serverTimestamp() });
       try { await setDoc(doc(db, CARI_COLLECTION, y.c.id), d, { merge: true }); yazildi++; }
       catch (err) { hata++; console.error("[cariTakip] not aktarilamadi:", y.c.id, err); }
