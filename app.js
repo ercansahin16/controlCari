@@ -58,7 +58,7 @@ const CARI_COLLECTION = "cariler";
 const HISTORY_COLLECTION = "gecmis";
 const PLAKA_DOC = { col: "config", id: "plakalar" };
 const META_DOC = { col: "config", id: "meta" };
-const APP_VERSION = "1.1.4.0"; // her guncellemede artirilir (version.json ile AYNI olmali)
+const APP_VERSION = "1.1.5.0"; // her guncellemede artirilir (version.json ile AYNI olmali)
 const SOFOR_DOC = { col: "config", id: "soforler" };
 const YETKI_DOC = { col: "config", id: "plasiyerYetki" }; // plaka -> true: plasiyer not/tarih/sorunlu duzenleyebilir (varsayilan: kapali)
 const AYARLAR_DOC = { col: "config", id: "ayarlar" };
@@ -1152,11 +1152,8 @@ function render(){
       if (c.paymentReported){
         html += '    <div class="paidline">✅ Odeme bildirildi: ' + fmtMoney(c.paymentAmount) + (c.paymentReviewed ? " (onaylandi)" : " (bekliyor)") + '</div>';
       }
-      if (c.rejectionReason){
-        html += '    <div class="rejectline">⚠️ Reddedildi: ' + escapeHtml(c.rejectionReason) + '</div>';
-      }
       if (c.lastEditedBy){
-        html += '    <div class="editor" data-editor-id="' + escapeAttr(c.id) + '">Son duzenleyen: ' + escapeHtml(c.lastEditedBy) + (c.lastEditedAtLabel ? " - " + escapeHtml(c.lastEditedAtLabel) : "") + (c.lastAction ? " — " + escapeHtml(c.lastAction) : "") + '</div>';
+        html += '    <div class="editor" data-editor-id="' + escapeAttr(c.id) + '">Son duzenleyen: ' + escapeHtml(c.lastEditedBy) + (c.lastEditedAtLabel ? " - " + escapeHtml(c.lastEditedAtLabel) : "") + (c.lastAction && c.lastAction !== "Odeme reddedildi" ? " — " + escapeHtml(c.lastAction) : "") + '</div>';
       }
       html += '  </div>';
       html += '  <div class="right">';
@@ -1295,8 +1292,7 @@ function openDetail(id){
   var editorText = c.lastEditedBy
     ? "Son duzenleyen: " + c.lastEditedBy + (c.lastEditedAtLabel ? " - " + c.lastEditedAtLabel : "")
     : "Henuz kimse duzenlemedi.";
-  if (c.lastAction) editorText += " — " + c.lastAction;
-  if (c.rejectionReason) editorText += " | ⚠️ Reddedildi: " + c.rejectionReason;
+  if (c.lastAction && c.lastAction !== "Odeme reddedildi") editorText += " — " + c.lastAction;
   if (!c.flagged && isAutoFlagged(c)){
     var ds = daysSinceCollection(c);
     editorText += " | ⚠️ Otomatik sorunlu: " + (ds === null ? "hic tahsilat yok" : ds + " gundur tahsilat yok");
