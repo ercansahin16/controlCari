@@ -58,7 +58,7 @@ const CARI_COLLECTION = "cariler";
 const HISTORY_COLLECTION = "gecmis";
 const PLAKA_DOC = { col: "config", id: "plakalar" };
 const META_DOC = { col: "config", id: "meta" };
-const APP_VERSION = "1.2.2.0"; // her guncellemede artirilir (version.json ile AYNI olmali)
+const APP_VERSION = "1.2.3.0"; // her guncellemede artirilir (version.json ile AYNI olmali)
 const SOFOR_DOC = { col: "config", id: "soforler" };
 const YETKI_DOC = { col: "config", id: "plasiyerYetki" }; // plaka -> true: plasiyer not/tarih/sorunlu duzenleyebilir (varsayilan: kapali)
 const AYARLAR_DOC = { col: "config", id: "ayarlar" };
@@ -2658,14 +2658,19 @@ function wireHamburger(){
     var ok = await customConfirm(nNot + " not ve " + nDue + " odeme tarihi aktarilacak.\nSabit notu dolu, uzerine yazilacak: " + notVar + "\nBulunamayan cari: " + bulunamadi + "\n\nDevam edilsin mi?", "Not Aktar");
     if (!ok) return;
     var yazildi = 0, hata = 0;
+    showUploadModal();
+    document.getElementById("uploadTitle").textContent = "Notlar Aktariliyor";
     for (var i = 0; i < yazilacak.length; i++){
+      updateUploadProgress(i, yazilacak.length);
       var y = yazilacak[i];
       var detail = "JSON'dan aktarildi:" + (y.patch.sabitNot ? "\nSabit not: " + y.patch.sabitNot : "") + (y.patch.due ? "\nOdeme tarihi: " + fmtDateISOtoTR(y.patch.due) : "");
       var d = Object.assign({}, y.patch, { lastAction: "Not aktarildi (JSON)", lastChangeDetail: detail, lastEditedBy: editorLabel(), lastEditedAt: serverTimestamp() });
       try { await setDoc(doc(db, CARI_COLLECTION, y.c.id), d, { merge: true }); yazildi++; }
       catch (err) { hata++; console.error("[cariTakip] not aktarilamadi:", y.c.id, err); }
     }
-    await customAlert(yazildi + " cari guncellendi." + (hata ? "\nHata: " + hata : ""), "Not Aktar");
+    updateUploadProgress(yazilacak.length, yazilacak.length);
+    finishUploadModal(hata === 0, '<div class="line"><span>Guncellenen cari</span><b>' + yazildi + '</b></div>' + (hata ? '<div class="line"><span>Hata</span><b>' + hata + '</b></div>' : ''));
+    document.getElementById("uploadTitle").textContent = hata === 0 ? "Aktarim Tamamlandi" : "Aktarim Hatali Bitti";
   });
 
   on("menuDuyuru", "click", async function(e){
